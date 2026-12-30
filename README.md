@@ -1,224 +1,203 @@
+SecureRAG-QR is a local-first document intelligence and secure QR transfer system. It lets a user upload a PDF, retrieve relevant information from the document, optionally summarize it with a local LLM, compress the result, optionally encrypt it, encode it into one or more QR codes, and recover the information on the receiver side.
 
-# SecureRAG-QR
-
-### Local-First Document Intelligence and Secure QR-Based Information Transfer
-
-SecureRAG-QR is a full-stack application that combines Retrieval-Augmented Generation (RAG), local AI models, vector search, data compression, and cryptographic encryption to enable intelligent document querying and secure information transfer through QR codes.
-
-Users can upload PDF documents, retrieve relevant information using semantic search, and generate QR codes containing the retrieved information or AI-generated answers. Large payloads are automatically fragmented across multiple QR codes and can be reconstructed using a custom receiver.
-
-The application supports both standard and password-protected encrypted transfers without requiring paid AI APIs.
-
----
+The project is designed as an MCA project/demo system with a focus on **RAG, local AI, compression, encryption, QR-based offline transfer, and receiver-side reconstruction**.
 
 ## Key Features
 
-- **PDF Processing:** Upload PDF documents and extract their text content.
-- **Text Preprocessing:** Clean, split, and chunk extracted text for efficient retrieval.
-- **Semantic Search:** Generate local embeddings using Sentence Transformers.
-- **Vector Database:** Store and retrieve document chunks using ChromaDB.
-- **Fast Retrieval Mode:** Retrieve relevant document chunks without invoking an LLM.
-- **AI Summary Mode:** Generate structured answers using a locally hosted Qwen model through Ollama.
-- **Standard QR Transfer:** Compress and encode information into QR codes without encryption.
-- **Encrypted QR Transfer:** Secure payloads using password-based AES-256-GCM encryption.
-- **Automatic QR Fragmentation:** Split large payloads into multiple QR codes.
-- **Custom QR Receiver:** Upload, validate, and reconstruct fragmented QR transfers.
-- **Password-Based Recovery:** Decrypt protected transfers using the original password.
-- **Local-First Architecture:** Process documents, embeddings, and AI queries locally without paid AI APIs.
+- PDF upload and text extraction
+- Text cleaning and chunking
+- Local semantic embeddings
+- ChromaDB vector search
+- Two processing modes:
+  - **Fast Retrieval** — skips the LLM and directly uses the most relevant retrieved chunks
+  - **AI Summary** — uses a local Qwen model through Ollama to generate a concise structured answer
+- Two transfer modes:
+  - **Standard QR** — compressed but not encrypted
+  - **Encrypted QR** — compressed and protected with password-based AES-256-GCM encryption
+- Automatic QR fragmentation when the payload is too large for a single QR code
+- Custom QR receiver
+- Multi-fragment reconstruction
+- Password-based recovery for encrypted transfers
+- Support for both Fast Retrieval and AI-generated payloads
+- No paid AI API required
+- Local-first architecture
 
----
+## How It Works
 
-## System Architecture
+```mermaid
+flowchart TD
+    A[Upload PDF] --> B[Extract & Clean Text]
+    B --> C[Chunk Document]
+    C --> D[Generate Embeddings]
+    D --> E[Store in ChromaDB]
 
-SecureRAG-QR consists of two primary workflows: document processing and QR-based information transfer.
+    F[User Query] --> G[Query Embedding]
+    G --> H[Retrieve Relevant Chunks]
+    E --> H
 
-### 1. Document Processing
+    H --> I{Processing Mode}
 
-```text
-PDF Upload
-    |
-Text Extraction
-    |
-Text Cleaning & Chunking
-    |
-Local Embedding Generation
-    |
-ChromaDB Vector Storage
-    |
-User Query
-    |
-Query Embedding
-    |
-Semantic Retrieval
-    |
-Relevant Document Chunks
+    I -->|Fast Retrieval| J[Build Retrieved Information Payload]
+    I -->|AI Summary| K[Qwen via Ollama]
+    K --> L[Structured Answer Payload]
+
+    J --> M[Compact JSON]
+    L --> M
+
+    M --> N[Zstandard Compression]
+    N --> O{Transfer Type}
+
+    O -->|Standard QR| P[Create Standard Packet]
+    O -->|Encrypted QR| Q[Argon2id Key Derivation]
+    Q --> R[AES-256-GCM Encryption]
+    R --> S[Create Encrypted Packet]
+
+    P --> T[Fragment Packet]
+    S --> T
+
+    T --> U[Generate QR Codes]
+
+    U --> V[Receiver]
+    V --> W[Collect QR Fragments]
+    W --> X[Reassemble Packet]
+    X --> Y{Encrypted?}
+
+    Y -->|No| Z[Decompress]
+    Y -->|Yes| AA[Password + Decrypt]
+    AA --> Z
+
+    Z --> AB[Recover JSON]
+    AB --> AC[Display Information]
 ```
 
-### 2. Processing Modes
+## Processing Modes
 
-#### Fast Retrieval
+### Fast Retrieval
 
-Designed for low-latency retrieval and demonstrations. It directly returns the most relevant document chunks without calling the local LLM.
-
-```text
-User Query
-    |
-Query Embedding
-    |
-ChromaDB Retrieval
-    |
-Relevant Chunks
-    |
-Structured Payload
-```
-
-#### AI Summary
-
-Uses retrieved document chunks as context for the locally hosted Qwen model to generate a concise, structured response.
+Fast Retrieval is designed for low-latency usage and live demonstrations.
 
 ```text
-User Query
-    |
-Query Embedding
-    |
-ChromaDB Retrieval
-    |
-Relevant Chunks
-    |
-Qwen3:4B via Ollama
-    |
-Answer + Supporting Facts + Source Chunks
-    |
-Structured Payload
+Query
+→ Embedding
+→ ChromaDB retrieval
+→ Relevant chunks
+→ Compact payload
+→ Compression
+→ Optional encryption
+→ QR
 ```
 
-**Note:** AI Summary mode may require additional processing time and system memory. Fast Retrieval does not require Ollama.
+It does **not** call Ollama.
 
----
+### AI Summary
 
-## QR Transfer Mechanism
+AI Summary uses the retrieved chunks as context for a local Qwen model.
 
-After generating the response, the application compresses the payload and prepares it for QR encoding.
+```text
+Query
+→ Embedding
+→ ChromaDB retrieval
+→ Relevant chunks
+→ Qwen via Ollama
+→ Answer + Facts + Source Chunks
+→ Compression
+→ Optional encryption
+→ QR
+```
+
+This mode provides a more concise generated answer but may be slower on machines with limited memory.
+
+## Transfer Modes
 
 ### Standard QR
 
-- Compresses the structured payload using Zstandard.
-- Encodes the compressed data into one or more QR codes.
-- Does not apply encryption.
+The structured payload is compressed and encoded into QR code(s) without encryption.
 
-Anyone with a compatible receiver can recover the transferred information.
+Anyone with a compatible decoder can recover the content.
 
 ### Encrypted QR
 
-Encrypted transfers use password-based key derivation and authenticated encryption.
+The payload is:
 
-Encryption pipeline:
+1. Compressed with Zstandard
+2. Protected using a password-derived key
+3. Encrypted with AES-256-GCM
+4. Encoded into one or more QR codes
 
-```text
-Original Payload
-      |
-Zstandard Compression
-      |
-Password-Based Key Derivation
-      |
-Argon2id
-      |
-256-bit Encryption Key
-      |
-AES-256-GCM Encryption
-      |
-QR Encoding
-```
-
-The receiver must provide the correct password to decrypt and recover the original information.
-
-AES-256-GCM provides confidentiality and integrity protection.
-
-### QR Fragmentation and Reconstruction
-
-Since QR codes have limited data capacity, large payloads are automatically divided into smaller fragments.
-
-Each fragment contains metadata required for reconstruction:
-
-```json
-{
-  "version": "SRQ1",
-  "transfer_id": "unique_transfer_id",
-  "fragment_index": 1,
-  "fragment_total": 3,
-  "payload": "encoded_fragment_data"
-}
-```
-
-The receiver collects the fragments, identifies duplicates, validates the transfer, and reconstructs the original payload in the correct order.
-
----
+The receiver must provide the correct password before the information can be recovered.
 
 ## QR Receiver
 
-The custom receiver allows users to recover information from generated QR codes without requiring the original PDF or document-processing infrastructure.
+The custom receiver supports:
 
-### Supported Capabilities
+- QR image upload
+- Multi-fragment transfers
+- Fragment progress tracking
+- Duplicate fragment handling
+- Standard transfer recovery
+- Encrypted transfer recovery
+- Password validation
+- Fast Retrieval payloads
+- AI Summary payloads
+- Older AI-generated payload compatibility
 
-- QR image upload.
-- Multi-fragment QR transfers.
-- Fragment progress tracking.
-- Duplicate fragment handling.
-- Automatic fragment reconstruction.
-- Standard QR recovery.
-- Encrypted QR recovery with password validation.
-- Fast Retrieval payload compatibility.
-- AI Summary payload compatibility.
-- Support for older AI-generated payload formats.
-
-The receiver does not require ChromaDB, document embeddings, Ollama, or the original PDF to recover an already-generated transfer.
-
----
+The receiver does not require the original document, embeddings, ChromaDB, or Ollama to recover an already-generated QR transfer.
 
 ## Tech Stack
 
 ### Backend
 
-| Technology | Purpose |
-|---|---|
-| Python 3.12 | Core backend development |
-| FastAPI | REST API development |
-| Uvicorn | ASGI server |
-| PyMuPDF | PDF text extraction |
-| Sentence Transformers | Semantic embedding generation |
-| ChromaDB | Vector database and similarity search |
-| Ollama | Local LLM inference |
-| Qwen3:4B | AI-powered answer generation |
-| Zstandard | Data compression |
-| Argon2id | Password-based key derivation |
-| AES-256-GCM | Authenticated encryption |
-| QRCode / Pillow | QR generation and image processing |
+- Python 3.12
+- FastAPI
+- Uvicorn
+- PyMuPDF
+- Sentence Transformers
+- `BAAI/bge-small-en-v1.5`
+- ChromaDB
+- Ollama
+- Qwen3:4B
+- Zstandard
+- Argon2id
+- AES-256-GCM
+- QRCode / Pillow
 
 ### Frontend
 
-| Technology | Purpose |
-|---|---|
-| React | User interface |
-| TypeScript | Type-safe frontend development |
-| Vite | Development server and build tool |
-| Axios | Backend API communication |
+- React
+- TypeScript
+- Vite
+- Axios
 
-### AI Models
+## Embedding Model
 
-| Component | Model |
-|---|---|
-| Embedding Model | BAAI/bge-small-en-v1.5 |
-| Embedding Dimension | 384 |
-| Local LLM | Qwen3:4B |
-| LLM Runtime | Ollama |
+The project uses:
 
----
+```text
+BAAI/bge-small-en-v1.5
+```
+
+Embedding dimension:
+
+```text
+384
+```
+
+## Local LLM
+
+AI Summary mode currently uses:
+
+```text
+qwen3:4b
+```
+
+through Ollama.
+
+No paid API is required.
 
 ## Project Structure
 
 ```text
 SecureRAG-QR/
-│
 ├── backend/
 │   ├── app/
 │   │   ├── api/
@@ -226,22 +205,18 @@ SecureRAG-QR/
 │   │   │   ├── query.py
 │   │   │   ├── receiver.py
 │   │   │   └── transfer.py
-│   │   │
 │   │   ├── compression/
 │   │   ├── crypto/
 │   │   ├── ingestion/
 │   │   ├── llm/
 │   │   ├── qr/
 │   │   ├── rag/
-│   │   │
 │   │   ├── main.py
 │   │   └── transfer_store.py
-│   │
 │   ├── storage/
 │   │   ├── chroma/
 │   │   ├── documents/
 │   │   └── qr/
-│   │
 │   └── requirements.txt
 │
 ├── frontend/
@@ -250,174 +225,124 @@ SecureRAG-QR/
 │   │   │   ├── DocumentUpload.tsx
 │   │   │   ├── QueryDocument.tsx
 │   │   │   └── QRReceiver.tsx
-│   │   │
 │   │   ├── services/
 │   │   │   └── api.ts
-│   │   │
 │   │   └── App.tsx
-│   │
 │   └── package.json
 │
 └── README.md
 ```
 
----
+## Setup
 
-## Installation and Setup
-
-### Prerequisites
-
-Ensure the following are installed:
-
-- Python 3.12
-- Node.js and npm
-- Git
-- Ollama (required only for AI Summary mode)
-
-### 1. Clone the Repository
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/harshitjoshi1706/SecureRAG-QR.git
-
 cd SecureRAG-QR
 ```
 
-### 2. Backend Setup
-
-Navigate to the backend directory:
+### 2. Backend setup
 
 ```bash
 cd backend
-```
-
-Create and activate a virtual environment:
-
-**Linux / macOS**
-
-```bash
 python3.12 -m venv venv
 source venv/bin/activate
-```
-
-**Windows**
-
-```bash
-py -3.12 -m venv venv
-venv\Scripts\activate
-```
-
-Install dependencies:
-
-```bash
 pip install -r requirements.txt
 ```
 
-### 3. Frontend Setup
-
-Open a new terminal and navigate to the frontend directory:
+### 3. Frontend setup
 
 ```bash
-cd SecureRAG-QR/frontend
-
+cd ../frontend
 npm install
 ```
 
-### 4. Ollama Setup
+### 4. Install Ollama
 
-Ollama is required only for AI Summary mode.
+Ollama is only required for **AI Summary** mode.
 
-Install Ollama from:
-
-https://ollama.com/
-
-Download the required model:
+After installing Ollama, pull the model:
 
 ```bash
 ollama pull qwen3:4b
 ```
 
----
+## Run the Project
 
-## Running the Application
+### Terminal 1 — Ollama
 
-The application uses separate processes for the backend, frontend, and local LLM runtime.
-
-### Terminal 1: Start Ollama
-
-Required only for AI Summary mode.
+Only needed for AI Summary mode.
 
 ```bash
 ollama serve
 ```
 
-### Terminal 2: Start Backend
+### Terminal 2 — Backend
 
 ```bash
 cd SecureRAG-QR/backend
-
-# Activate virtual environment
 source venv/bin/activate
-
-# Start FastAPI server
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-For Windows, activate the environment using:
+Backend:
 
-```bash
-venv\Scripts\activate
+```text
+http://127.0.0.1:8000
 ```
 
-### Terminal 3: Start Frontend
+Swagger API documentation:
+
+```text
+http://127.0.0.1:8000/docs
+```
+
+### Terminal 3 — Frontend
 
 ```bash
 cd SecureRAG-QR/frontend
-
 npm run dev -- --host 0.0.0.0
 ```
 
-### Application URLs
+Frontend:
 
-| Service | URL |
-|---|---|
-| Frontend | http://localhost:5173 |
-| Backend | http://127.0.0.1:8000 |
-| API Documentation | http://127.0.0.1:8000/docs |
+```text
+http://localhost:5173
+```
 
----
+> If you only want to use **Fast Retrieval**, Ollama can remain completely stopped.
 
-## Usage Guide
+## Usage
 
-### Sender Workflow
+### Sender
 
-1. Open the application and navigate to the Sender page.
-2. Upload a PDF document.
-3. Wait for text extraction, preprocessing, embedding generation, and indexing.
-4. Enter a question related to the uploaded document.
-5. Select a processing mode:
-   - Fast Retrieval
-   - AI Summary
-6. Select a transfer mode:
-   - Standard QR
-   - Encrypted QR
-7. Enter a password if encrypted transfer is selected.
-8. Generate the response and corresponding QR code(s).
+1. Open the Sender page.
+2. Upload a PDF.
+3. Wait for the document to be processed.
+4. Enter a question.
+5. Select:
+   - **Fast Retrieval**, or
+   - **AI Summary**
+6. Select:
+   - **Standard QR**, or
+   - **Encrypted QR**
+7. Enter a password if Encrypted QR is selected.
+8. Generate the response.
+9. Generate the QR code(s).
 
-### Receiver Workflow
+### Receiver
 
 1. Open the Receiver page.
-2. Upload the generated QR image(s).
-3. Upload all fragments belonging to the transfer.
-4. Monitor the fragment collection progress.
-5. Enter the original password if the transfer is encrypted.
-6. Select Recover Information.
-7. View the reconstructed information.
-
----
+2. Upload each QR image belonging to the transfer.
+3. Wait until all fragments are received.
+4. If encrypted, enter the original password.
+5. Click **Recover Information**.
+6. The reconstructed information is displayed.
 
 ## Example Payloads
 
-### Fast Retrieval Payload
+### Fast Retrieval
 
 ```json
 {
@@ -433,7 +358,7 @@ npm run dev -- --host 0.0.0.0
 }
 ```
 
-### AI Summary Payload
+### AI Summary
 
 ```json
 {
@@ -447,92 +372,114 @@ npm run dev -- --host 0.0.0.0
 }
 ```
 
----
+## Security Design
+
+Encrypted transfers use:
+
+```text
+Password
+↓
+Argon2id
+↓
+256-bit key
+↓
+AES-256-GCM
+↓
+Encrypted payload
+```
+
+AES-GCM provides both confidentiality and integrity protection.
+
+Passwords should not be hardcoded or logged.
+
+## Why QR Fragmentation?
+
+QR codes have limited capacity.
+
+If a compressed/encrypted payload is larger than the configured fragment size, SecureRAG-QR splits the packet into multiple fragments.
+
+Each fragment contains metadata such as:
+
+```json
+{
+  "version": "SRQ1",
+  "transfer_id": "...",
+  "fragment_index": 1,
+  "fragment_total": 3,
+  "payload": "..."
+}
+```
+
+The receiver collects the fragments and restores them in the correct order.
 
 ## Protocol
 
-SecureRAG-QR uses a custom QR transfer protocol:
+Current protocol identifier:
 
-| Property | Description |
-|---|---|
-| Protocol Identifier | SRQ1 |
-| Transfer Types | Standard and Encrypted |
-| Compression | Zstandard |
-| Key Derivation | Argon2id |
-| Encryption | AES-256-GCM |
-| Transfer Format | Fragmented QR payloads |
-| Recovery | Custom QR Receiver |
+```text
+SRQ1
+```
 
-The protocol includes transfer identifiers and fragment metadata to support reliable reconstruction of multi-part transfers.
-
----
-
-## Applications and Use Cases
-
-- Secure document knowledge transfer.
-- Offline information sharing.
-- Local-first document question answering.
-- Document retrieval in restricted-connectivity environments.
-- QR-based transfer of AI-generated information.
-- Demonstration of RAG, vector databases, cryptography, and data compression.
-
----
+The protocol distinguishes between standard and encrypted transfers.
 
 ## Current Limitations
 
-- Qwen3:4B inference may be slow on systems with limited RAM.
-- Fast Retrieval is preferable for low-latency applications.
-- Transfer state may depend on the running backend process if in-memory storage is used.
-- Standard QR transfers are not encrypted.
-- The receiver currently supports the custom SRQ1 protocol.
-- Scanned PDFs are not supported through OCR.
-- The project is an academic prototype and has not undergone a comprehensive security audit.
+- AI Summary with Qwen3:4B can be slow on low-memory hardware.
+- Fast Retrieval is recommended when low latency is important.
+- Prepared transfer state may currently depend on the running backend process if in-memory storage is being used.
+- The receiver application is custom to the SecureRAG-QR packet format.
+- Standard QR mode does not provide confidentiality.
+- This project is an academic/prototype system and should be security-reviewed before use with sensitive real-world data.
+
+## Future Improvements
+
+- Persistent SQLite transfer storage
+- AI response caching
+- Faster/smaller local LLM option
+- Fully browser-side offline receiver
+- Live camera QR scanning
+- Transfer expiry and cleanup
+- Better QR capacity optimisation
+- OCR support for scanned PDFs
+- Persistent document metadata
+- Authentication and user accounts
+- Automated test suite
+- Docker deployment
+
+## Main Use Cases
+
+- Secure document knowledge transfer
+- Offline transfer of compact information
+- Local-first document question answering
+- QR-based transfer in restricted-connectivity environments
+- Educational demonstration of RAG + compression + cryptography + QR reconstruction
+
+## Academic Context
+
+SecureRAG-QR demonstrates the integration of:
+
+- Information Retrieval
+- Retrieval-Augmented Generation
+- Local Large Language Models
+- Vector Databases
+- Data Compression
+- Password-Based Key Derivation
+- Authenticated Encryption
+- QR Encoding
+- Fragmentation and Reconstruction
+- React/FastAPI full-stack development
+
+## Author
+
+**Harshit Joshi**
+
+GitHub: [harshitjoshi1706](https://github.com/harshitjoshi1706)
 
 ---
 
-## Future Enhancements
+If you find the project useful, consider starring the repository.
+"""
 
-- Persistent transfer storage using SQLite.
-- AI response caching.
-- Optimised and smaller local LLM models.
-- Browser-side offline QR receiver.
-- Live camera-based QR scanning.
-- Transfer expiration and automatic cleanup.
-- Improved QR payload capacity optimisation.
-- OCR support for scanned documents.
-- Persistent document metadata.
-- User authentication and access management.
-- Automated testing and Docker deployment.
-
----
-
-## Academic Concepts Demonstrated
-
-SecureRAG-QR integrates multiple concepts from computer science and software engineering:
-
-- Information Retrieval and Semantic Search.
-- Retrieval-Augmented Generation (RAG).
-- Large Language Models and Local AI Inference.
-- Vector Databases and Embedding Models.
-- Data Compression and Payload Optimisation.
-- Password-Based Key Derivation.
-- Authenticated Symmetric Encryption.
-- QR Encoding and Decoding.
-- Data Fragmentation and Reconstruction.
-- Full-Stack Application Development.
-
----
-
-## Security Disclaimer
-
-SecureRAG-QR is developed as an academic and experimental prototype.
-
-Although encrypted transfers use Argon2id and AES-256-GCM, the complete application has not undergone a professional security audit. Standard QR mode does not provide confidentiality.
-
-Avoid using the application to transfer highly sensitive information until the complete implementation, key management, password handling, and transfer protocol have been independently reviewed.
-
----
-
-## License
-
-Add your preferred open-source license here, such as MIT, if you intend to distribute the project under that license.
+path = Path("/mnt/data/README.md")
+path.write_text(readme, encoding="utf-8")
+print(f"Created {path}")
